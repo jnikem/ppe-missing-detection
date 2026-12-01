@@ -5,6 +5,17 @@
 
 **핵심 질문:** 안전모(`helmet`)와 미착용 머리(`no_helmet`)의 탐지 성능은 어떻게 다르고, 모델은 **어떤 조건에서 미착용을 놓치는가?**
 
+## 2026-12-01 미착용 예측 검토 기능
+
+기존 best.pt의 미착용 후보를 빨강(미착용 의심)과 주황(확인 필요)으로 나누고, 사람이 검토한 내용을 CSV로 저장합니다. 예측이 없다고 안전으로 판정하지 않습니다.
+
+- [처리 기준·실행법·비교 결과](docs/review_policy.md)
+- [Colab 실행 노트북](notebooks/ppe_review_policy.ipynb)
+- [기존 연구와 이번 구현의 범위](docs/related_work_review.md)
+- [비교용 160장 결과](results/review_policy_2026-12-01/comparison_metrics.csv)
+
+비교용 160장에서 경고 FP는 12→1, 경고 TP는 89→75였습니다. 확인 필요 25개 중 라벨 기준 TP 14개가 포함됩니다. 두 큐 합계 Recall과 미탐 56개는 그대로입니다. 오탐 자체를 제거하거나 모델 성능을 높인 결과로 해석하지 않습니다. 검증셋 재사용에 따른 내부 비교입니다.
+
 ## 2026-11-24 점검
 
 기존 `best.pt`로 검증 200장을 다시 실행했습니다. 미착용 결과는 TP 104, FP 13, FN 75로 재현됐습니다. 20장 검토와 대표 사례 8개 정리를 진행했고, 오탐 분류와 설명을 수정했습니다. 추가 학습이나 모델 비교는 하지 않았습니다.
@@ -205,4 +216,5 @@ YOLO("yolo26n.pt").train(data=URL, epochs=50, imgsz=640, seed=0)
 - Nath et al., *Deep learning for site safety: Real-time detection of personal protective equipment*, Automation in Construction, 2020. doi:10.1016/j.autcon.2020.103085
 - Wang et al., *Fast Personal Protective Equipment Detection for Real Construction Sites Using Deep Learning Approaches*, Sensors, 2021. doi:10.3390/s21103478
 - *Automated non-PPE detection on construction sites using YOLOv10 and transformer architectures*, Scientific Reports, 2025. doi:10.1038/s41598-025-12468-8
+
 

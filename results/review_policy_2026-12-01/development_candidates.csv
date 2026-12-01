@@ -1,0 +1,17 @@
+﻿image,pred_id,confidence,decision,reason,helmet_iou,baseline_status,matched_gt_id
+ultralytics-ppe-nov2026-174.jpg,5,0.890909731388092,alert,alert_rule_met,0.0,TP,7
+ultralytics-ppe-nov2026-675.jpg,4,0.8204718232154846,alert,alert_rule_met,0.0,TP,1
+ultralytics-ppe-nov2026-325.jpg,4,0.8326540589332581,alert,alert_rule_met,0.0,TP,3
+ultralytics-ppe-nov2026-049.jpg,12,0.7837955355644226,alert,alert_rule_met,0.0,TP,12
+source-ea0ae6faa6f33684ea285af1f6eae79c.jpg,5,0.8025398254394531,alert,alert_rule_met,0.0,TP,14
+source-ea0ae6faa6f33684ea285af1f6eae79c.jpg,10,0.7056252360343933,alert,alert_rule_met,0.0,TP,13
+source-ea0ae6faa6f33684ea285af1f6eae79c.jpg,12,0.6057275533676147,alert,alert_rule_met,0.0,TP,16
+ultralytics-ppe-nov2026-074.jpg,6,0.7398112416267395,alert,alert_rule_met,0.0,TP,7
+ultralytics-ppe-nov2026-524.jpg,6,0.7763957381248474,alert,alert_rule_met,0.0,TP,7
+ultralytics-ppe-nov2026-524.jpg,9,0.27371740341186523,review,low_confidence,0.0,FP,
+ultralytics-ppe-nov2026-375.jpg,4,0.7535817623138428,alert,alert_rule_met,0.0,TP,5
+source-4e4870d31f0c2ff366debd49c66a0803.jpg,6,0.5976253151893616,alert,alert_rule_met,0.0,TP,10
+ultralytics-ppe-nov2026-475.jpg,2,0.8789103627204895,alert,alert_rule_met,0.0,TP,1
+ultralytics-ppe-nov2026-275.jpg,5,0.8563272356987,alert,alert_rule_met,0.0,TP,1
+ultralytics-ppe-nov2026-446.jpg,4,0.8251169919967651,alert,alert_rule_met,0.0,TP,3
+ultralytics-ppe-nov2026-398.jpg,12,0.8019438982009888,alert,alert_rule_met,0.0,TP,11
