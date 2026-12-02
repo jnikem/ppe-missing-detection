@@ -1,0 +1,29 @@
+[
+  {
+    "case": 1,
+    "image": "source-aace0a9a1ad6cbfe9e492e99b2eb14e4.jpg",
+    "pred_id": "15",
+    "confidence": 0.4626724123954773,
+    "decision": "review",
+    "label_based_status": "TP",
+    "reason": "low_confidence"
+  },
+  {
+    "case": 2,
+    "image": "source-56088ecf75821c1b93f4015a2bc0a071.jpg",
+    "pred_id": "17",
+    "confidence": 0.3282065987586975,
+    "decision": "review",
+    "label_based_status": "FP",
+    "reason": "low_confidence"
+  },
+  {
+    "case": 3,
+    "image": "ultralytics-ppe-nov2026-696.jpg",
+    "pred_id": "6",
+    "confidence": 0.8815656900405884,
+    "decision": "alert",
+    "label_based_status": "FP",
+    "reason": "alert_rule_met"
+  }
+]

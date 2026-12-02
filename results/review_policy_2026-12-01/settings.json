@@ -1,0 +1,19 @@
+{
+  "policy": {
+    "candidate_conf": 0.25,
+    "alert_conf": 0.5,
+    "conflict_iou": 0.5,
+    "helmet_class": 0,
+    "no_helmet_class": 6
+  },
+  "prediction_sha256": "48b2077a34e2e3a321a58333cf0c9eec72f2a9e50d8c7854b13ae2b19ef92eca",
+  "matching": "baseline candidate confidence order; same-class IoU >= 0.5; assignment retained across queues",
+  "split": "SHA256 filename order, first 20% development, remainder comparison",
+  "limitations": [
+    "previous validation set used for best.pt selection and prior error analysis",
+    "internal comparison, not independent test performance",
+    "no human-review accuracy or workload-time measurement",
+    "review candidates are not automatic true positives",
+    "confidence is a model score, not calibrated correctness probability"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "python_tests": 24,
+  "inference_smoke_images": 1,
+  "prediction_match_with_archived": "same classes, scores within 1e-5, boxes within .01 px; rect=False",
+  "html_logic_checks": "200 images, review selection, 117 rows exported; no GT in UI",
+  "browser_visual_check": "not performed",
+  "weights_sha256": "02fac18194ee0f8f143bab55fabf89d4b9462ee90562ce0c669cec549f420410"
+}

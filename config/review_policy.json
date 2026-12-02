@@ -1,0 +1,7 @@
+{
+  "candidate_conf": 0.25,
+  "alert_conf": 0.5,
+  "conflict_iou": 0.5,
+  "helmet_class": 0,
+  "no_helmet_class": 6
+}

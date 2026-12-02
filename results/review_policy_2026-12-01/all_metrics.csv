@@ -1,0 +1,4 @@
+﻿method,images,gt,alert_tp,alert_fp,alert_precision,alert_recall,review_tp,review_fp,review_candidates,combined_tp,combined_fp,combined_recall,missed_by_both
+baseline,200,179,104,13,0.8888888888888888,0.5810055865921788,0,0,0,104,13,0.5810055865921788,75
+confidence_only,200,179,90,1,0.989010989010989,0.5027932960893855,14,12,26,104,13,0.5810055865921788,75
+confidence_and_overlap,200,179,90,1,0.989010989010989,0.5027932960893855,14,12,26,104,13,0.5810055865921788,75
