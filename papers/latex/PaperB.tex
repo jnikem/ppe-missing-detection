@@ -1,0 +1,302 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage{ieeelike}
+\begin{document}
+
+\twocolumn[{%
+\begin{center}
+{\fontsize{22}{26}\selectfont Does Selective Re-Inference Survive a Change of\\ Dataset? An External Evaluation of No-Helmet\\ Detection and Its Sensitivity to IoU Matching\par}
+\vspace{10pt}
+{\large {\krfont 장준혁}, {\krfont 정승민}\par}
+\vspace{3pt}
+{\small\itshape Department of Mobile Engineering, Kyungpook National University, Daegu, Korea\par}
+\vspace{12pt}
+\end{center}}]
+
+\begin{abstract}
+On internal validation data, a policy that re-runs a YOLO26n detector at 1280 pixels only for images with small or missing people found more no-helmet heads than fixed 640-pixel inference. We test whether this advantage carries over to images from another source. Without retraining, the same weights were evaluated on 209 images of Construction Safety v2 from Roboflow 100 (35 no-helmet boxes), with three policies (fixed 640, fixed 1280, adaptive), five timed runs per policy on an NVIDIA Tesla T4, and a sweep of the matching IoU from 0.30 to 0.70. At IoU 0.50, fixed 640 had the highest F1 (0.342, against 0.316 adaptive and 0.224 fixed 1280) and the lowest mean time (22.34\,ms per image, against 27.69\,ms and 25.40\,ms). The whole difference between fixed 640 and the adaptive policy came from the 43 re-run images (20.6\%), in which replacing the 640 result by the 1280 result lowered the true positives from 6 to 4; no image gained a true positive. The ranking of fixed 640 and the adaptive policy reversed at IoU 0.60 and 0.70, where both found the same number of heads. Significance tests separate the two axes: the accuracy difference between fixed 640 and the adaptive policy is not significant ($p \ge 0.5$, exact paired test), whereas the time difference is ($p=0.010$, Welch). On this data the choice should therefore be made by time, in favour of fixed 640.
+\end{abstract}
+\indexterms{Object detection, external validation, personal protective equipment, IoU threshold, adaptive inference, evaluation methodology}
+
+\section{Introduction}
+A detector that works on its validation split can fail on images from another source, because data sets differ in scenes, cameras, and annotation habits \cite{torralba2011,recht2019,chen2018}. Construction-safety detectors are a typical case: published hard-hat and PPE detectors are trained and tested on one collection each \cite{fang2018,wu2019,nath2020,wang2021}, and few report results on an independent set.
+
+Our companion study found that selective high-resolution re-inference---running YOLO26n \cite{sapkota2025,jocher2023} at 640 pixels and re-running the image at 1280 pixels when people appear small or absent---reduced missed no-helmet heads on internal Construction-PPE validation images \cite{ultralyticsppe}. Here we keep the weights and the rule fixed and ask whether that advantage survives on Construction Safety v2 \cite{rf100cs,ciaglia2022}, a data set from another source.
+
+We ask four questions. \textbf{RQ1}: Do the internal rankings of fixed 640, fixed 1280, and adaptive inference hold on the external images? \textbf{RQ2}: Where does any difference arise---in the re-run images or in the rest? \textbf{RQ3}: How much does the ranking depend on the IoU threshold used to match boxes? \textbf{RQ4}: Which differences are significant, so that the choice can be made by accuracy or by time?
+
+Our contributions are as follows.
+\begin{itemize}
+\item \textbf{An external evaluation with a fixed model.} The detector, weights, classes, confidence threshold, and re-inference rule are those of the internal study; only the data change, after an explicit label mapping (Fig.~\ref{fig:block}).
+\item \textbf{A paired analysis of the re-run subset.} We compare the 640 and 1280 results on exactly the images the policy re-ran, at the level of counts, images, and one traced example (Tables~\ref{tab:subset} and \ref{tab:imgchange}, Fig.~\ref{fig:case}).
+\item \textbf{An IoU sweep and a significance-gated decision.} We show how the ranking moves with the matching threshold (Fig.~\ref{fig:iou}) and test the accuracy and time differences separately to decide which axis should drive the choice (Table~\ref{tab:decision}).
+\end{itemize}
+
+\section{Related Work}
+\subsection{Generalization Across Data Sets}
+Torralba and Efros \cite{torralba2011} showed that recognition data sets carry their own biases, so that models trained on one generalize worse to another. Recht et al. \cite{recht2019} found that accuracy dropped on a carefully replicated test set, and domain-adaptive detection \cite{chen2018} addresses the same gap for object detectors. Roboflow 100 \cite{ciaglia2022} collects 100 detection data sets from different domains to measure such generalization; we use one of them as an external test set.
+
+\subsection{PPE Detection}
+Fang et al. \cite{fang2018}, Wu et al. \cite{wu2019}, and Nath et al. \cite{nath2020} trained hard-hat and PPE detectors on their own collections, and Wang et al. \cite{wang2021} compared YOLO variants for accuracy and speed on real construction-site images. Small, distant heads are a known difficulty, addressed with multi-scale inference \cite{singh2018} or tiling \cite{akyon2022}.
+
+\subsection{Evaluation of Detectors}
+Matching predictions to ground truth at IoU $\ge 0.5$ follows PASCAL VOC \cite{everingham2010}; COCO averages over thresholds from 0.50 to 0.95 \cite{lin2014}. The choice of threshold changes what counts as an error \cite{padilla2021}, and error-analysis tools separate localization errors from missed and spurious detections \cite{hoiem2012,bolya2020}. Oksuz et al. \cite{oksuz2018} proposed a metric that reports localization quality explicitly. Label noise in test sets can also change model rankings \cite{northcutt2021}. Our IoU sweep and traced example follow this line at a small scale.
+
+\section{Method}
+\subsection{Detector and Inference Policies}
+We use the YOLO26n weights (\texttt{best.pt}) trained on Construction-PPE in the companion study, without retraining. Fixed 640 and fixed 1280 process each full image once at that input size. The adaptive policy processes every image at 640 pixels and, if no person is detected or some person box is shorter than 35\% of the image height, processes the whole image again at 1280 pixels and uses that result (Fig.~\ref{fig:block}).
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}
+% internal source
+\node[blk,minimum width=30mm] (train) at (2.6,1.75) {Construction-PPE train (800)\\ $\to$ YOLO26n \texttt{best.pt} (frozen)};
+% main lane
+\node[blk,minimum width=19mm] (data) at (0.9,0) {Construction Safety v2\\ val 119 + test 90\\ = 209 images};
+\node[dblk,minimum width=20mm] (map) at (3.6,0) {Label mapping\\ \textit{no-helmet} (ID 1) $\to$\\ \textit{no\_helmet} (ID 6)};
+\node[blk,minimum width=17mm] (p1) at (6.5,0.75) {Fixed 640};
+\node[blk,minimum width=17mm] (p2) at (6.5,0) {Fixed 1280};
+\node[blk,minimum width=17mm] (p3) at (6.5,-0.85) {Adaptive: 640\\ + gate (0.35)};
+\node[blk,minimum width=14mm,draw=diff,dashed] (p4) at (8.6,-0.85) {Extra block:\\ 1280 (43 imgs)};
+\draw[arr] (p3) -- node[above,font=\tiny]{yes} (p4);
+\begin{scope}[on background layer]
+\node[draw=base,rounded corners=3pt,fit=(p1)(p2)(p3)(p4),inner sep=3pt,label={[font=\tiny\itshape]below:same policies as the internal study}] (pol) {};
+\end{scope}
+\node[ablk,minimum width=20mm] (match) at (11.25,0) {conf $\ge 0.25$,\\ 1:1 matching\\ at IoU $t$};
+% analyses
+\node[dblk,minimum width=26mm,minimum height=6.5mm] (a1) at (14.1,1.35) {Paired re-run subset:\\ 43 re-run vs.\ 166 kept};
+\node[dblk,minimum width=26mm,minimum height=6.5mm] (a2) at (14.1,0.45) {IoU sweep\\ $t=0.30,\dots,0.70$};
+\node[dblk,minimum width=26mm,minimum height=6.5mm] (a3) at (14.1,-0.45) {5 timed runs on T4\\ (read + infer + output)};
+\node[dblk,minimum width=26mm,minimum height=6.5mm] (a4) at (14.1,-1.35) {CPU reproduction\\ (209/209 decisions)};
+\node[ablk,minimum width=17mm] (dec) at (17.0,0) {\textbf{Decision}\\ McNemar / Welch:\\ accuracy or time?};
+\draw[arr] (data) -- (map); \draw[arr] (map) -- (pol.west |- map);
+\draw[arr] (train.east) -| node[pos=0.25,above,font=\tiny]{weights} ($(pol.north)+(-0.4,0)$);
+\draw[arr] (pol.east |- match) -- (match);
+\foreach \a in {a1,a2,a3,a4} { \draw[arr] (match.east) -- (\a.west); \draw[arr] (\a.east) -- (dec.west); }
+% legend
+\node[blk,minimum height=3.5mm,minimum width=5mm,anchor=west] (l1) at (0,-2.3) {};
+\node[anchor=west,font=\scriptsize] (t1) at (l1.east) {inherited from the internal study};
+\node[dblk,minimum height=3.5mm,minimum width=5mm,anchor=west] (l2) at (4.3,-2.3) {};
+\node[anchor=west,font=\scriptsize] (t2) at (l2.east) {differentiation point (this work)};
+\node[ablk,minimum height=3.5mm,minimum width=5mm,anchor=west] (l3) at (8.4,-2.3) {};
+\node[anchor=west,font=\scriptsize] (t3) at (l3.east) {evaluation and decision};
+\node[blk,draw=diff,dashed,minimum height=3.5mm,minimum width=5mm,anchor=west] (l4) at (12.3,-2.3) {};
+\node[anchor=west,font=\scriptsize] at (l4.east) {extra block of the adaptive policy};
+\end{tikzpicture}
+\caption{Block diagram of the external evaluation. Grey blocks are inherited unchanged from the internal study: the frozen weights and the three inference policies. The dashed block is the extra 1280-pixel pass that only the adaptive policy runs; on this data it was triggered for 43 of 209 images. Orange blocks are the differentiation points of this work: the label mapping to the external annotation, the paired analysis of the re-run subset, the IoU sweep, repeated timing, and a reproduction check. Blue blocks are the matching and the significance-gated decision.}
+\label{fig:block}
+\end{figure*}
+
+\subsection{External Data}
+Construction Safety v2 \cite{rf100cs} is part of Roboflow 100 \cite{ciaglia2022} and is distributed under CC BY 4.0. We pool its validation (119) and test (90) images, 209 images with 35 no-helmet boxes (Table~\ref{tab:data}). Its label \textit{no-helmet} (ID 1) is mapped to the model's \textit{no\_helmet} (ID 6); no other class is evaluated.
+
+\begin{table}[t]
+\caption{External evaluation set}\label{tab:data}
+\centering\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+Item & Count\\\midrule
+Validation images & 119\\
+Test images & 90\\
+Total images & 209\\
+No-helmet boxes & 35\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Matching and Metrics}
+Predictions of \textit{no\_helmet} with confidence of at least 0.25 are matched one to one with ground-truth boxes of the same class. The main threshold is IoU $\ge 0.50$ \cite{everingham2010}; for the sensitivity analysis it is varied from 0.30 to 0.70 with the confidence threshold held fixed. Matched predictions are true positives (TP), unmatched predictions false positives (FP), and unmatched ground-truth boxes false negatives (FN).
+
+\subsection{Timing}
+Each policy was run five times on an NVIDIA Tesla T4 (Google Colab). Time covers reading the image, inference, and returning the result, and excludes reading labels and matching. We report the mean time per image and its sample standard deviation over the five runs.
+
+\subsection{Statistical Testing and Decision Rule}
+Accuracy differences between policies are paired, because the same 35 boxes are used. Between fixed 640 and the adaptive policy the paired counts are known exactly for the re-run subset, so we use the exact McNemar test \cite{mcnemar1947,dietterich1998}; for pairs whose box-level pairing was not recorded we give an unpaired two-proportion test as a conservative check. Time differences are tested with Welch's $t$-test \cite{welch1947} over the five runs. We choose \textit{by accuracy} only if the accuracy difference is significant and \textit{by time} otherwise. Wilson intervals \cite{wilson1927} are given for recall.
+
+\subsection{Reproduction Check}
+The detection results were re-run on a CPU with the same images and weights, with the re-inference threshold passed as a function argument (default 0.35). The CPU run is used only to confirm detections; all times are from the T4.
+
+\section{Results}
+\subsection{Performance and Time (RQ1)}
+At IoU 0.50 (Table~\ref{tab:det}), fixed 640 found 20 of the 35 heads, the adaptive policy 18, and fixed 1280 14. Fixed 640 also had the highest precision and F1. Its mean time, 22.34\,ms per image, was the lowest (Table~\ref{tab:time}); the adaptive policy took 24\% longer than fixed 640 and 9\% longer than fixed 1280. The internal ranking is therefore reversed on both axes.
+
+\begin{table}[t]
+\caption{Detection at IoU 0.50 (35 no-helmet boxes). FP and FN are derived from TP, precision, and the number of boxes.}\label{tab:det}
+\centering\footnotesize\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Policy & TP & FP & FN & Prec. & Recall [95\% CI] & F1\\\midrule
+Fixed 640  & 20 & 62 & 15 & 0.244 & 0.571 [0.409, 0.720] & 0.342\\
+Fixed 1280 & 14 & 76 & 21 & 0.156 & 0.400 [0.256, 0.564] & 0.224\\
+Adaptive   & 18 & 61 & 17 & 0.228 & 0.514 [0.356, 0.670] & 0.316\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Mean time over five runs on a Tesla T4}\label{tab:time}
+\centering\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Policy & s/run & ms/img & SD (ms)\\\midrule
+Fixed 640 & 4.67 & 22.34 & 2.88\\
+Fixed 1280 & 5.31 & 25.40 & 1.67\\
+Adaptive & 5.79 & 27.69 & 1.68\\\bottomrule
+\end{tabular}
+\vspace{2pt}\par\raggedright\scriptsize SD: sample standard deviation of the per-run mean time per image.
+\end{table}
+
+The time of the adaptive policy follows the cost model of the companion study, $t_{\text{adapt}} \approx t_{640} + q\,t_{1280}$: with $q = 43/209 = 20.6\%$ it predicts $22.34 + 0.206 \times 25.40 = 27.57$\,ms, within 0.12\,ms of the measurement. On the T4, however, a 1280-pixel pass cost only 1.14 times a 640-pixel pass, so the adaptive policy is cheaper than fixed 1280 only while $q < 1 - 22.34/25.40 = 12.0\%$. A re-run share that saved 47\% of the time in the internal measurement costs time here.
+
+\subsection{Where the Difference Arises (RQ2)}
+The adaptive policy and fixed 640 use identical predictions for the 166 images that were not re-run. The whole difference between them therefore comes from the 43 re-run images, which contain 14 of the 35 boxes (Table~\ref{tab:subset}). On these images the 640 result had 6 TPs and the 1280 result 4; the FPs fell from 33 to 32.
+
+\begin{table}[t]
+\caption{Errors by image subset at IoU 0.50}\label{tab:subset}
+\centering\footnotesize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Subset & Input & TP & FP & FN\\\midrule
+Re-run (43 images, 14 GT) & 640 & 6 & 33 & 8\\
+Re-run (43 images, 14 GT) & 1280 & 4 & 32 & 10\\
+Kept (166 images, 21 GT) & 640 & 14 & 29 & 7\\\bottomrule
+\end{tabular}
+\end{table}
+
+The gate did select harder images: at 640 pixels, recall was 42.9\% on the re-run subset and 66.7\% on the rest. But the higher resolution did not help on them. Pairing the images (Table~\ref{tab:imgchange}), no image gained a TP after the replacement, two images lost one TP each, and 41 were unchanged; FPs increased in 7 images and decreased in 6.
+
+\begin{table}[t]
+\caption{Re-run images (43) by change after replacing the 640 result with the 1280 result. Each column counts the same 43 images separately.}\label{tab:imgchange}
+\centering\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Change & TP images & FP images\\\midrule
+Increased & 0 & 7\\
+Unchanged & 41 & 30\\
+Decreased & 2 & 6\\\bottomrule
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:case} traces one of the two images. In \textit{ppe\_0260} the 640 prediction overlaps the ground-truth head with IoU 0.560 and is a TP. At 1280 pixels the best-overlapping box reaches only IoU 0.435, so the same head becomes one FN and the box one FP; a second FP at 1280 does not overlap any ground-truth box. A box near the right head can thus be counted as a miss when its overlap falls below the threshold.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{case_ppe0260.png}
+\caption{Predictions at 640 (left) and 1280 pixels (right) for image \textit{ppe\_0260} of Construction Safety v2 \cite{rf100cs}, same region of the same image. Yellow: ground truth; cyan: TP; red: FP.}
+\label{fig:case}
+\end{figure}
+
+\subsection{Sensitivity to the IoU Threshold (RQ3)}
+The ranking depends on the matching threshold (Table~\ref{tab:iou}, Fig.~\ref{fig:iou}). Fixed 640 had the highest F1 from IoU 0.30 to 0.50; at 0.60 and 0.70 the adaptive policy was slightly ahead (by 0.005 and 0.002). At these two thresholds both policies found the same number of heads (11 and 6), so the reversal comes from the number of FPs, not from additional detections. For fixed 640, the TP count fell from 30 at IoU 0.30 to 20 at 0.50 and 6 at 0.70: many predictions lie near a head but are loosely placed. With 35 boxes, one box is 2.86 percentage points of recall, so differences of this size cannot support a general ranking.
+
+\begin{table}[t]
+\caption{F1 by matching IoU threshold}\label{tab:iou}
+\centering\footnotesize
+\begin{tabular}{@{}cccc@{}}
+\toprule
+IoU & Fixed 640 & Fixed 1280 & Adaptive\\\midrule
+0.30 & \textbf{0.513} & 0.400 & 0.491\\
+0.40 & \textbf{0.393} & 0.304 & 0.386\\
+0.50 & \textbf{0.342} & 0.224 & 0.316\\
+0.60 & 0.188 & 0.160 & \textbf{0.193}\\
+0.70 & 0.103 & 0.096 & \textbf{0.105}\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth,height=4.8cm,xlabel={Matching IoU threshold},ylabel={F1},xmin=0.28,xmax=0.72,ymin=0,ymax=0.56,xtick={0.3,0.4,0.5,0.6,0.7},grid=major,grid style={gray!25},tick label style={font=\scriptsize},label style={font=\scriptsize},legend style={font=\tiny,at={(0.98,0.98)},anchor=north east}]
+\addplot[base,thick,mark=*] coordinates {(0.3,0.513)(0.4,0.393)(0.5,0.342)(0.6,0.188)(0.7,0.103)}; \addlegendentry{Fixed 640}
+\addplot[ana,thick,mark=square*] coordinates {(0.3,0.400)(0.4,0.304)(0.5,0.224)(0.6,0.160)(0.7,0.096)}; \addlegendentry{Fixed 1280}
+\addplot[diff,thick,mark=diamond*] coordinates {(0.3,0.491)(0.4,0.386)(0.5,0.316)(0.6,0.193)(0.7,0.105)}; \addlegendentry{Adaptive}
+\draw[densely dashed,gray] (axis cs:0.5,0) -- (axis cs:0.5,0.56);
+\end{axis}
+\end{tikzpicture}
+\caption{F1 as a function of the matching IoU threshold. Dashed line: main threshold 0.50. The curves of fixed 640 and the adaptive policy cross between 0.50 and 0.60.}
+\label{fig:iou}
+\end{figure}
+
+\subsection{Significance and Choice (RQ4)}
+\textit{Adaptive vs.\ fixed 640.} The two policies differ only on the re-run images, where at least two boxes were found by fixed 640 alone and, at image level, none by the adaptive policy alone. The exact McNemar test with these counts gives $p = 0.5$, and any additional swapped boxes would only raise $p$. The accuracy difference is therefore not significant. The time difference, $+5.35$\,ms per image, is significant ($t=3.59$, $\text{df}=6.4$, $p=0.010$). The choice is made by time, and fixed 640 is preferred.
+
+\textit{Fixed 1280 vs.\ fixed 640.} Fixed 1280 found 6 fewer heads (unpaired $p=0.15$) and took 3.06\,ms longer ($p=0.083$). Neither difference is significant at 0.05, but both point the same way, and fixed 1280 processes four times as many pixels; there is no axis on which it should be chosen.
+
+\textit{Adaptive vs.\ fixed 1280.} The adaptive policy found 4 more heads (unpaired $p=0.34$) and took 2.29\,ms longer ($p=0.063$); neither difference is significant.
+
+The resolution of this test set is limited. Even if every discordant box favoured one policy, at least 6 such boxes, or 17 percentage points of recall, would be needed for $p<0.05$ in the paired test. Accuracy differences smaller than this cannot be detected with 35 boxes, while the five timed runs were enough to resolve a 5\,ms difference.
+
+\begin{table}[t]
+\caption{Significance-gated choice at IoU 0.50. $\Delta$ = second minus first; $p$-values: exact McNemar (paired) or two-proportion test (unpaired, U) for TP, Welch's $t$-test for time.}\label{tab:decision}
+\centering\footnotesize\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccc l@{}}
+\toprule
+Pair & $\Delta$TP & $p$ & $\Delta$ms & $p$ & Choose by\\\midrule
+640 $\to$ Adaptive  & $-2$ & $\ge 0.50$ & $+5.35$ & 0.010 & time: 640\\
+640 $\to$ 1280      & $-6$ & 0.15 (U) & $+3.06$ & 0.083 & neither: 640\\
+1280 $\to$ Adaptive & $+4$ & 0.34 (U) & $+2.29$ & 0.063 & neither\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Reproducibility}
+The CPU re-run reproduced the shared results exactly (Table~\ref{tab:repro}): the re-run decision agreed for all 209 images, the 43 selected files were identical, and so were the TP, FP, and FN counts of each re-run image and the totals of all three policies.
+
+\begin{table}[t]
+\caption{Detection reproduction checks}\label{tab:repro}
+\centering\footnotesize
+\begin{tabular}{@{}lc@{}}
+\toprule
+Check & Agreement\\\midrule
+Re-run decisions & 209 / 209\\
+Selected images & 43 / 43\\
+Detection totals & 3 / 3 policies\\\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+\textbf{The gate transferred; the benefit did not.} The rule still picked out harder images: fixed 640 found 43\% of the heads in the re-run subset and 67\% elsewhere. What failed to transfer was the benefit of looking again at 1280 pixels. In no image did the higher resolution add a TP. A model trained at 640 pixels may produce differently placed boxes at 1280 pixels, as the traced example suggests, in line with the scale sensitivity of detectors trained on one input size \cite{singh2018}.
+
+\textbf{Localization, not detection, decides many outcomes.} Between IoU 0.30 and 0.50, fixed 640 lost a third of its TPs. Many predictions are therefore near a head but loosely placed, which a single threshold turns into one FP plus one FN \cite{hoiem2012,bolya2020}. Rankings near the threshold are fragile: the two leading policies swapped places when the threshold moved from 0.50 to 0.60 without either finding an additional head. Reporting results at several thresholds, as in COCO \cite{lin2014}, or a localization-aware metric \cite{oksuz2018} would make such reversals visible.
+
+\textbf{Time decides on this data.} Only the time difference between fixed 640 and the adaptive policy is significant, so the choice is made by time. The cost model of the companion study predicted the adaptive time within 0.12\,ms, but the hardware changed its conclusion: when a 1280-pixel pass costs only 14\% more than a 640-pixel pass, any re-run share above 12\% makes the adaptive policy slower than fixed 1280. The ratio $t_{1280}/t_{640}$ on the deployment device should be measured before the policy is adopted.
+
+\textbf{Internal versus external.} Internally the adaptive policy had the best recall; externally fixed 640 did. With one external set we cannot attribute the reversal to scene type, object size, or annotation style \cite{torralba2011,northcutt2021}.
+
+\section{Limitations and Threats to Validity}
+\textbf{Small evaluation set.} 35 boxes allow only differences of about 6 boxes or more to be detected; most differences in this paper are below that.
+
+\textbf{Pooled splits.} Validation and test images of the external set were pooled; separate results per split, or an independent site, would broaden the conclusion. Near-duplicate images and the extent of the ground-truth boxes were not checked.
+
+\textbf{Pairing.} Box-level pairing was recorded only between the 640 and 1280 results of the re-run subset; comparisons involving fixed 1280 on all images use an unpaired test.
+
+\textbf{Timing scope.} Five runs measure run-to-run variation on one T4. Times include I/O and are not comparable with times measured with a different scope or device, including those of the internal study.
+
+\section{Conclusion}
+On 209 external images, the same YOLO26n weights and re-inference rule that helped internally did not help: fixed 640 had the highest F1 at IoU 0.50 and the lowest time, and every difference between fixed 640 and the adaptive policy arose in the 43 re-run images, where 1280-pixel inference lost two heads and gained none. The accuracy difference is not significant, the time difference is, so fixed 640 is the choice on this data. Before adopting selective re-inference, one should check on the target data whether the re-run images actually improve, measure the cost ratio of the two resolutions on the target device, and report results at more than one IoU threshold.
+
+\begin{thebibliography}{99}\footnotesize\setlength{\itemsep}{1pt}
+\bibitem{rf100cs} Roboflow 100, ``Construction Safety v2,'' CC BY 4.0, \url{https://universe.roboflow.com/roboflow-100/construction-safety-gsnvb/dataset/2}.
+\bibitem{ciaglia2022} F. Ciaglia, F. S. Zuppichini, P. Guerrie, M. McQuade, and J. Solawetz, ``Roboflow 100: A rich, multi-domain object detection benchmark,'' 2022, arXiv:2211.13523.
+\bibitem{wang2021} Z. Wang, Y. Wu, L. Yang, A. Thirunavukarasu, C. Evison, and Y. Zhao, ``Fast personal protective equipment detection for real construction sites using deep learning approaches,'' \textit{Sensors}, vol.~21, no.~10, p.~3478, 2021, doi:10.3390/s21103478.
+\bibitem{team} Team 3-1, external validation materials (2026-12-08): \texttt{Untitled15.ipynb}, \texttt{experiment\_results.zip}, \texttt{experiment\_analysis.zip}.
+\bibitem{ultralyticsppe} Ultralytics, ``Construction-PPE dataset,'' \url{https://docs.ultralytics.com/datasets/detect/construction-ppe}.
+\bibitem{sapkota2025} R. Sapkota, R. H. Cheppally, A. Sharda, and M. Karkee, ``YOLO26: Key architectural enhancements and performance benchmarking for real-time object detection,'' 2025, arXiv:2509.25164.
+\bibitem{jocher2023} G. Jocher, J. Qiu, and A. Chaurasia, ``Ultralytics YOLO,'' GitHub repository, 2023, \url{https://github.com/ultralytics/ultralytics}.
+\bibitem{everingham2010} M. Everingham, L. Van Gool, C. K. I. Williams, J. Winn, and A. Zisserman, ``The PASCAL visual object classes (VOC) challenge,'' \textit{Int. J. Computer Vision}, vol.~88, no.~2, pp.~303--338, 2010.
+\bibitem{lin2014} T.-Y. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Doll\'ar, and C. L. Zitnick, ``Microsoft COCO: Common objects in context,'' in \textit{Proc. European Conf. Computer Vision (ECCV)}, 2014.
+\bibitem{hoiem2012} D. Hoiem, Y. Chodpathumwan, and Q. Dai, ``Diagnosing error in object detectors,'' in \textit{Proc. ECCV}, 2012.
+\bibitem{bolya2020} D. Bolya, S. Foley, J. Hays, and J. Hoffman, ``TIDE: A general toolbox for identifying object detection errors,'' in \textit{Proc. ECCV}, 2020.
+\bibitem{oksuz2018} K. Oksuz, B. C. Cam, E. Akbas, and S. Kalkan, ``Localization recall precision (LRP): A new performance metric for object detection,'' in \textit{Proc. ECCV}, 2018.
+\bibitem{padilla2021} R. Padilla, W. L. Passos, T. L. B. Dias, S. L. Netto, and E. A. B. da Silva, ``A comparative analysis of object detection metrics with a companion open-source toolkit,'' \textit{Electronics}, vol.~10, no.~3, p.~279, 2021.
+\bibitem{torralba2011} A. Torralba and A. A. Efros, ``Unbiased look at dataset bias,'' in \textit{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2011.
+\bibitem{recht2019} B. Recht, R. Roelofs, L. Schmidt, and V. Shankar, ``Do ImageNet classifiers generalize to ImageNet?'' in \textit{Proc. Int. Conf. Machine Learning (ICML)}, 2019.
+\bibitem{chen2018} Y. Chen, W. Li, C. Sakaridis, D. Dai, and L. Van Gool, ``Domain adaptive Faster R-CNN for object detection in the wild,'' in \textit{Proc. IEEE CVPR}, 2018.
+\bibitem{northcutt2021} C. G. Northcutt, A. Athalye, and J. Mueller, ``Pervasive label errors in test sets destabilize machine learning benchmarks,'' in \textit{Proc. NeurIPS Datasets and Benchmarks Track}, 2021.
+\bibitem{fang2018} Q. Fang, H. Li, X. Luo, L. Ding, H. Luo, T. M. Rose, and W. An, ``Detecting non-hardhat-use by a deep learning method from far-field surveillance videos,'' \textit{Automation in Construction}, vol.~85, pp.~1--9, 2018.
+\bibitem{wu2019} J. Wu, N. Cai, W. Chen, H. Wang, and G. Wang, ``Automatic detection of hardhats worn by construction personnel: A deep learning approach and benchmark dataset,'' \textit{Automation in Construction}, vol.~106, p.~102894, 2019.
+\bibitem{nath2020} N. D. Nath, A. H. Behzadan, and S. G. Paal, ``Deep learning for site safety: Real-time detection of personal protective equipment,'' \textit{Automation in Construction}, vol.~112, p.~103085, 2020.
+\bibitem{singh2018} B. Singh and L. S. Davis, ``An analysis of scale invariance in object detection---SNIP,'' in \textit{Proc. IEEE CVPR}, 2018.
+\bibitem{akyon2022} F. C. Akyon, S. O. Altinuc, and A. Temizel, ``Slicing aided hyper inference and fine-tuning for small object detection,'' in \textit{Proc. IEEE Int. Conf. Image Processing (ICIP)}, 2022, doi:10.1109/ICIP46576.2022.9897990.
+\bibitem{mcnemar1947} Q. McNemar, ``Note on the sampling error of the difference between correlated proportions or percentages,'' \textit{Psychometrika}, vol.~12, no.~2, pp.~153--157, 1947.
+\bibitem{welch1947} B. L. Welch, ``The generalization of `Student's' problem when several different population variances are involved,'' \textit{Biometrika}, vol.~34, no.~1--2, pp.~28--35, 1947.
+\bibitem{dietterich1998} T. G. Dietterich, ``Approximate statistical tests for comparing supervised classification learning algorithms,'' \textit{Neural Computation}, vol.~10, no.~7, pp.~1895--1923, 1998.
+\bibitem{wilson1927} E. B. Wilson, ``Probable inference, the law of succession, and statistical inference,'' \textit{J. American Statistical Association}, vol.~22, no.~158, pp.~209--212, 1927.
+\end{thebibliography}
+\end{document}

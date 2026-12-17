@@ -1,0 +1,45 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ieeelike}
+\RequirePackage[letterpaper,top=0.75in,bottom=1in,left=0.625in,right=0.625in,columnsep=0.25in]{geometry}
+\RequirePackage{amsmath,amssymb}
+\RequirePackage[no-math]{fontspec}
+\setmainfont{TeX Gyre Termes}
+\newfontfamily\krfont{Noto Serif CJK KR}
+\RequirePackage{graphicx,booktabs,multirow,array,xcolor,enumitem,url}
+\RequirePackage[hidelinks]{hyperref}
+\RequirePackage{stfloats}
+\RequirePackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shapes.geometric}
+\RequirePackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\RequirePackage{titlesec}
+\renewcommand\thesection{\Roman{section}}
+\renewcommand\thesubsection{\Alph{subsection}}
+\titleformat{\section}{\centering\normalsize\scshape}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{8pt plus 2pt}{4pt plus 1pt}
+\titleformat{\subsection}{\normalsize\itshape}{\thesubsection.}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{6pt plus 2pt}{3pt plus 1pt}
+\RequirePackage{caption}
+\renewcommand\thetable{\Roman{table}}
+\captionsetup[table]{labelsep=newline,font={footnotesize,sc},justification=centering,skip=3pt}
+\captionsetup[figure]{name=Fig.,labelsep=period,font=footnotesize,justification=justified,singlelinecheck=true,skip=4pt}
+\setlist[itemize]{leftmargin=1.1em,itemsep=1pt,topsep=2pt}
+\setlength{\parindent}{1em}
+\renewenvironment{abstract}{\noindent\bfseries\small\textit{Abstract}---}{\par}
+\newcommand{\indexterms}[1]{\par\vspace{4pt}\noindent{\bfseries\small\textit{Index Terms}---#1}\par}
+% colours for block diagrams
+\definecolor{diff}{HTML}{F28C28}   % differentiation point
+\definecolor{difffill}{HTML}{FDE3C8}
+\definecolor{base}{HTML}{6E6E6E}
+\definecolor{basefill}{HTML}{EDEDED}
+\definecolor{ana}{HTML}{2B6CB0}    % analysis / decision
+\definecolor{anafill}{HTML}{D6E6F7}
+\tikzset{
+ blk/.style={draw=base,fill=basefill,rounded corners=2pt,align=center,font=\scriptsize,minimum height=8mm,inner sep=3pt,line width=0.6pt},
+ dblk/.style={blk,draw=diff,fill=difffill,line width=0.9pt},
+ ablk/.style={blk,draw=ana,fill=anafill,line width=0.8pt},
+ gate/.style={draw=diff,fill=difffill,diamond,aspect=2.2,align=center,font=\scriptsize,inner sep=1pt,line width=0.9pt},
+ arr/.style={-{Stealth[length=2mm]},line width=0.6pt},
+ extra/.style={draw=diff,dashed,rounded corners=4pt,line width=0.8pt,inner sep=4pt},
+}
+\endinput

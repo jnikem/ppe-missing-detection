@@ -1,0 +1,307 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage{ieeelike}
+\begin{document}
+
+\twocolumn[{%
+\begin{center}
+{\fontsize{22}{26}\selectfont Is Selective High-Resolution Re-Inference Worth\\ Its Latency? A Recall--Time Trade-off Study of\\ No-Helmet Detection with YOLO26n\par}
+\vspace{10pt}
+{\large {\krfont 이태헌}, {\krfont 전우성}\par}
+\vspace{3pt}
+{\small\itshape Department of Mobile Engineering, Kyungpook National University, Daegu, Korea\par}
+\vspace{12pt}
+\end{center}}]
+
+\begin{abstract}
+Running a detector at a higher input resolution helps it find small heads without a helmet, but it multiplies inference time for every image, including those that do not need it. We study a selective policy that first runs YOLO26n at 640 pixels and re-runs the whole image at 1280 pixels only when no person is found or some person box is shorter than 35\% of the image height. On 200 internal validation images of Construction-PPE (179 no-helmet boxes), with the same trained weights and no retraining, the adaptive policy re-ran about 25\% of the images. Its recall was 0.676 against 0.592 for fixed 640 and 0.626 for fixed 1280, at a mean of 251\,ms per image against 132\,ms and 476\,ms. It therefore missed 15 fewer heads than fixed 640 and was 47\% faster than fixed 1280 while also missing 9 fewer heads. A simple cost model, $t \approx 132 + 476\,q$ for a re-run share $q$, reproduces the observed mean and shows that the policy stays cheaper than fixed 1280 while $q < 72.3\%$. To decide whether accuracy or time should drive the choice, we test each difference: the recall gain over fixed 640 is significant under an exact paired McNemar test unless 19 or more boxes found at 640 were lost after re-inference, whereas the gain of fixed 1280 over fixed 640 is significant only if no box was lost. All gains came from one filename group, in which 78\% of the images were re-run.
+\end{abstract}
+\indexterms{Object detection, personal protective equipment, adaptive inference, input resolution, latency--accuracy trade-off, YOLO}
+
+\section{Introduction}
+Detecting workers without a hard hat is one of the most common uses of object detection on construction sites \cite{fang2018,wu2019,nath2020,wang2021}. The target is small: a head occupies a few dozen pixels in a wide shot, and one-stage detectors such as the YOLO family \cite{redmon2016,jocher2023,sapkota2025} lose small objects when the image is downscaled to a fixed input size \cite{singh2018,cheng2023}. The usual remedy is a larger input, which raises cost for every image, or tiling, as in SAHI \cite{akyon2022}, which raises the number of forward passes. Both spend extra computation on images that were already easy.
+
+Adaptive inference spends computation where it is needed: cascades reject easy inputs early \cite{viola2001}, dynamic networks adapt depth or resolution to the input \cite{han2022,yang2020}, and zoom-in methods re-examine selected regions at higher resolution \cite{gao2018,najibi2019}. We apply the simplest version of this idea to a course-scale PPE detector: run the image once at 640 pixels and, if the result suggests that people are small or absent, run the whole image again at 1280 pixels. The question is whether the extra cost buys enough recall, and whether the measured differences are large enough to decide between accuracy and time.
+
+We ask four questions. \textbf{RQ1}: Does selective re-inference change the number of missed no-helmet heads relative to fixed 640 and fixed 1280 inference? \textbf{RQ2}: How does its mean time depend on the share of re-run images, and when does it stop being cheaper than fixed 1280? \textbf{RQ3}: How sensitive are the re-run share and recall to the person-height threshold? \textbf{RQ4}: Which differences are statistically meaningful, so that a practitioner can choose by accuracy or by time?
+
+Our contributions are as follows.
+\begin{itemize}
+\item \textbf{A selective re-inference policy with an explicit extra block.} A gate on the 640-pixel result triggers one additional 1280-pixel pass; the weights, classes, and thresholds are unchanged (Fig.~\ref{fig:block}, orange blocks).
+\item \textbf{A cost model and a budget view.} The mean time is modelled as a function of the re-run share, with a break-even point against fixed 1280 (Fig.~\ref{fig:cost}), and the policies are compared under illustrative time budgets (Table~\ref{tab:budget}, Fig.~\ref{fig:pareto}).
+\item \textbf{A significance-gated decision rule.} For every pair of policies we test the difference in recall with a paired exact test and state whether the choice should be driven by accuracy or by time (Table~\ref{tab:decision}).
+\end{itemize}
+
+\section{Related Work}
+\subsection{PPE and Hard-Hat Detection}
+Fang et al. \cite{fang2018} detected non-hard-hat use in far-field surveillance video with a region-based detector, Wu et al. \cite{wu2019} released a hard-hat benchmark and studied multi-scale features, and Nath et al. \cite{nath2020} compared real-time PPE detection schemes built on YOLO. Wang et al. \cite{wang2021} compared several YOLO variants on real construction-site images in terms of both accuracy and speed. These works choose one input size per model; we keep the model fixed and vary the input size per image.
+
+\subsection{Scale and Small Objects}
+Small objects remain the hardest case for detectors \cite{cheng2023}. Feature pyramids \cite{lin2017fpn} and scale-normalized training \cite{singh2018} address scale inside the network, and compound scaling studies how input resolution trades accuracy against cost \cite{tan2020}. Huang et al. \cite{huang2017} showed that input resolution is one of the strongest levers on the speed/accuracy frontier of a detector. SAHI \cite{akyon2022} slices large images into tiles at inference time; our policy instead re-runs the full image once and only when a gate fires.
+
+\subsection{Adaptive and Conditional Inference}
+Cascade detectors \cite{viola2001} and dynamic neural networks \cite{han2022} save computation by treating inputs differently. Resolution-adaptive networks \cite{yang2020} process easy images at low resolution first, Dynamic Zoom-in Network \cite{gao2018} selects regions for high-resolution processing, and AutoFocus \cite{najibi2019} predicts chips that need finer scales. These methods learn the decision. Our gate is a fixed rule on the detector's own person boxes, which needs no training and can be tuned with one threshold.
+
+\subsection{Position of This Work}
+We do not propose a new detector. We report what a hand-written gate does to recall and time for a nano-sized detector, model its cost, and test whether the observed differences are large enough to support a choice.
+
+\section{Method}
+\subsection{Data and Detector}
+We use Construction-PPE \cite{ultralyticsppe}, with 800 training and 200 validation images. The validation split contains 179 ground-truth \textit{no\_helmet} boxes. YOLO26n \cite{sapkota2025,jocher2023}, initialized from COCO-pretrained weights \cite{lin2014}, was trained once on an NVIDIA Tesla T4 (Google Colab) for 50 epochs with input size 640, batch size 16, and seed 0 (Table~\ref{tab:train}). The same \texttt{best.pt} is used for all policies; no policy is retrained.
+
+\begin{table}[t]
+\caption{Training settings and time}\label{tab:train}
+\centering\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Item & Value\\\midrule
+GPU & NVIDIA Tesla T4\\
+Epochs / input size / batch & 50 / 640 / 16\\
+Seed & 0\\
+Total training time & 1,397.12\,s\\
+Mean time per epoch & 27.94\,s\\\bottomrule
+\end{tabular}
+\vspace{2pt}\par\raggedright\scriptsize Training time is the cumulative time in \texttt{results.csv} \cite{team}.
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}
+% main lane
+\node[blk,minimum width=18mm] (in) at (0,0) {Input image\\(full frame)};
+\node[blk,minimum width=21mm] (y640) at (2.7,0) {YOLO26n @640\\(shared \texttt{best.pt})};
+\node[gate] (g) at (6.0,0) {Gate: no person,\\or $\min_i h_i/H<0.35$?};
+\node[blk,minimum width=17mm] (keep) at (9.3,0) {Keep 640\\ result};
+\node[blk,minimum width=20mm] (out) at (12.0,0) {\textit{no\_helmet} boxes\\ conf $\ge 0.25$};
+\node[ablk,minimum width=25mm] (eval) at (15.2,0) {1:1 matching, IoU $\ge 0.50$\\ TP / FP / FN, ms/img};
+% extra lane
+\node[dblk,minimum width=21mm] (y1280) at (7.9,-1.75) {\textbf{Extra block:}\\ YOLO26n @1280, full image};
+\node[dblk,minimum width=17mm] (rep) at (10.6,-1.75) {Replace with\\ 1280 result};
+\draw[arr] (in) -- (y640); \draw[arr] (y640) -- (g);
+\draw[arr] (g) -- node[above,font=\scriptsize]{no} (keep);
+\draw[arr] (g.south) |- node[pos=0.3,left,font=\scriptsize]{yes ($q\approx25\%$)} (y1280.west);
+\draw[arr] (y1280) -- (rep); \draw[arr] (rep.east) -| (out.south);
+\draw[arr] (keep) -- (out); \draw[arr] (out) -- (eval);
+\begin{scope}[on background layer]
+\node[extra,fit=(g)(y1280)(rep)(keep),inner sep=5pt] (fr) {};
+\end{scope}
+\node[font=\scriptsize\itshape,text=diff,anchor=north] at (fr.south) {adaptive policy only: added to the fixed-640 pipeline};
+% baseline lane
+\node[blk,minimum width=26mm] (b640) at (5.2,1.55) {Fixed 640: one pass at 640};
+\node[blk,minimum width=26mm] (b1280) at (8.9,1.55) {Fixed 1280: one pass at 1280};
+\draw[arr,densely dotted] (in.north) |- (b640.west);
+\draw[densely dotted,line width=0.6pt] (b640) -- (b1280);
+\draw[arr,densely dotted] (b1280.east) -| (out.north);
+% analysis lane
+\node[ablk,minimum width=20mm] (sig) at (13.9,-1.75) {Paired McNemar\\ on GT boxes};
+\node[ablk,minimum width=20mm] (cost) at (16.4,-1.75) {Cost model\\ $t\approx t_{640}+q\,t_{1280}$};
+\node[ablk,minimum width=30mm] (dec) at (15.15,-3.25) {\textbf{Decision:} choose by\\ accuracy or by time};
+\draw[arr] (eval.south) ++(-0.6,0) -- (sig.north -| 14.6,0);
+\draw[arr] (eval.south) ++(0.6,0) -- (cost.north -| 15.8,0);
+\draw[arr] (sig.south) -- (sig.south |- dec.north);
+\draw[arr] (cost.south) -- (cost.south |- dec.north);
+% legend
+\node[blk,minimum height=3.5mm,minimum width=5mm,anchor=west] (l1) at (0,-3.25) {};
+\node[anchor=west,font=\scriptsize] (t1) at (l1.east) {shared with the fixed baselines};
+\node[dblk,minimum height=3.5mm,minimum width=5mm,anchor=west] (l2) at (4.1,-3.25) {};
+\node[anchor=west,font=\scriptsize] (t2) at (l2.east) {differentiation point (this work)};
+\node[ablk,minimum height=3.5mm,minimum width=5mm,anchor=west] (l3) at (8.3,-3.25) {};
+\node[anchor=west,font=\scriptsize] at (l3.east) {evaluation and decision analysis};
+\end{tikzpicture}
+\caption{Block diagram of the three inference policies. Grey blocks are shared by all policies; the two fixed baselines (top lane) run one pass at 640 or 1280 pixels. Orange blocks are the differentiation points of the adaptive policy: the gate on the 640-pixel person boxes, the extra 1280-pixel pass, and the replacement of the result. The dashed frame marks what the adaptive policy adds to the fixed-640 pipeline. Blue blocks are the evaluation and the decision analysis of Sections III-D to III-F. $h_i$: height of person box $i$; $H$: image height; $q$: re-run share.}
+\label{fig:block}
+\end{figure*}
+
+\subsection{Selective Re-Inference Policy}
+Every image is first processed at 640 pixels. If no person is detected, or if at least one person box is shorter than $\tau = 35\%$ of the image height, the whole image is processed again at 1280 pixels and the 1280-pixel result replaces the 640-pixel result (Fig.~\ref{fig:block}). The two baselines process every image once, at 640 or at 1280 pixels. The re-run is the only extra block; nothing else in the pipeline changes.
+
+\subsection{Matching and Metrics}
+Predictions of class \textit{no\_helmet} with confidence of at least 0.25 are matched one to one with ground-truth boxes of the same class at IoU $\ge 0.50$, the criterion used by PASCAL VOC \cite{everingham2010}. A matched prediction is a true positive (TP), an unmatched prediction a false positive (FP), and an unmatched ground-truth box a false negative (FN). We report precision, recall, F1, and mean time per image. The evaluation target is the no-helmet head box, not the whole person.
+
+\subsection{Cost Model}
+Every image pays for the 640-pixel pass, and a share $q$ of the images also pays for a 1280-pixel pass. With the fixed-policy means $t_{640}=132$\,ms and $t_{1280}=476$\,ms,
+\begin{equation}
+t_{\text{adapt}}(q) \approx t_{640} + q\,t_{1280}. \label{eq:cost}
+\end{equation}
+The adaptive policy is cheaper than fixed 1280 while $q < 1 - t_{640}/t_{1280} = 72.3\%$. The model assumes that re-run images take as long at 1280 pixels as an average image does.
+
+\subsection{Statistical Testing}
+Because all policies are evaluated on the same 179 boxes, recall differences are paired. We use the exact McNemar test \cite{mcnemar1947}, recommended for comparing two classifiers on one test set \cite{dietterich1998}. Let $b$ be the boxes found only by policy X and $c$ those found only by policy Y, so that $b-c$ is the net change in TP. The summary counts we have fix $b-c$ but not $c$. We therefore report the largest $c$ for which the exact two-sided test still gives $p<0.05$ (the \textit{loss tolerance}); a difference with a large loss tolerance is robust to how many boxes were swapped. As a conservative check we also give an unpaired two-proportion test and Wilson 95\% intervals \cite{wilson1927} for each recall.
+
+\subsection{Decision Rule}
+For a pair of policies we choose \textit{by accuracy} only when the recall difference is significant; otherwise we choose \textit{by time}. When one policy is better on time and not worse on recall, it dominates. When the recall gain is significant and costs time, the choice is a trade-off resolved by the time budget.
+
+\subsection{Timing}
+Mean inference times per image come from one internal run over the 200 images \cite{team}. The device name of that run was not recorded; the T4 refers to training. Times include the 640-pixel pass for every adaptive image.
+
+\section{Results}
+\subsection{Detection Performance (RQ1)}
+Table~\ref{tab:det} gives the main result. The adaptive policy found 121 of the 179 no-helmet heads (recall 0.676), against 106 (0.592) for fixed 640 and 112 (0.626) for fixed 1280. Precision stayed at 0.868--0.871 for all three policies; the adaptive policy produced 18 false positives, two more than fixed 640. F1 rose from 0.704 (fixed 640) to 0.761 (adaptive).
+
+\begin{table}[t]
+\caption{Detection and time on 200 validation images (179 no-helmet boxes). CI: Wilson 95\% interval of recall.}\label{tab:det}
+\centering\footnotesize\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Policy & TP & FP & FN & Prec. & Recall [95\% CI] & F1 & ms/img\\\midrule
+Fixed 640  & 106 & 16 & 73 & 0.869 & 0.592 [0.519, 0.661] & 0.704 & 132\\
+Fixed 1280 & 112 & 17 & 67 & 0.868 & 0.626 [0.553, 0.693] & 0.727 & 476\\
+Adaptive   & 121 & 18 & 58 & 0.871 & 0.676 [0.604, 0.740] & 0.761 & 251\\\bottomrule
+\end{tabular}
+\end{table}
+
+The gain is not uniform. Splitting the validation set by filename prefix (Table~\ref{tab:group}), all 15 additional TPs over fixed 640 came from the \textit{source} group, in which about 78\% of the images were re-run; in the \textit{ultralytics} group only about 3\% were re-run and the TP count did not change. Against fixed 1280 the adaptive policy gained 2 TPs in the \textit{source} group and 7 in the \textit{ultralytics} group. Recall within the adaptive policy was 0.438 (42/96) for \textit{source} and 0.952 (79/83) for \textit{ultralytics}, so the overall recall hides a large difference between image groups. The filename groups are not a measured shooting distance.
+
+\begin{table}[t]
+\caption{True positives by filename group and net change of the adaptive policy}\label{tab:group}
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Group & GT & 640 & 1280 & Adapt. & vs.\ 640 & vs.\ 1280\\\midrule
+\textit{source}      & 96 & 27 & 40 & 42 & $+15$ & $+2$\\
+\textit{ultralytics} & 83 & 79 & 72 & 79 & 0 & $+7$\\\midrule
+Total                & 179 & 106 & 112 & 121 & $+15$ & $+9$\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cost of Re-Inference (RQ2)}
+About 25\% of the images were re-run. With $q=0.25$, (\ref{eq:cost}) gives $132 + 0.25 \times 476 = 251$\,ms, equal to the measured mean. Fig.~\ref{fig:cost} shows the model over all re-run shares: the adaptive policy costs 119\,ms more per image than fixed 640 and 225\,ms (47\%) less than fixed 1280, and it would lose its time advantage over fixed 1280 only if more than 72.3\% of the images were re-run.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth,height=5.0cm,xlabel={Re-run share $q$ (\%)},ylabel={Mean time (ms/img)},xmin=0,xmax=100,ymin=0,ymax=650,grid=major,grid style={gray!25},tick label style={font=\scriptsize},label style={font=\scriptsize},legend style={font=\tiny,at={(0.02,0.98)},anchor=north west}]
+\addplot[diff,very thick,domain=0:100] {132+4.76*x}; \addlegendentry{Adaptive (model)}
+\addplot[base,dashed,thick,domain=0:100] {132}; \addlegendentry{Fixed 640}
+\addplot[ana,dashed,thick,domain=0:100] {476}; \addlegendentry{Fixed 1280}
+\addplot[only marks,mark=*,mark size=2pt,black] coordinates {(25,251)}; \addlegendentry{Adaptive (measured)}
+\draw[densely dotted] (axis cs:72.3,0) -- (axis cs:72.3,476);
+\node[font=\tiny,anchor=south west] at (axis cs:72.3,20) {break-even 72.3\%};
+\end{axis}
+\end{tikzpicture}
+\caption{Mean time per image as a function of the re-run share, from (\ref{eq:cost}). The measured adaptive mean at $q\approx25\%$ lies on the line.}
+\label{fig:cost}
+\end{figure}
+
+\subsection{Threshold Sensitivity (RQ3)}
+Varying the person-height threshold from 0.20 to 0.50 changed the re-run share only from 23\% to 27\% (Table~\ref{tab:thr}), because images without any detected person are re-run regardless of $\tau$. Recall was 0.676 for $\tau=0.25$--$0.35$ and fell to 0.670 for $0.40$--$0.50$: re-running more images did not find more heads. Since $\tau$ was examined on the same validation images used for evaluation, a deployed threshold must be confirmed on separate data.
+
+\begin{table}[t]
+\caption{Sensitivity to the person-height threshold $\tau$ (same 200 images)}\label{tab:thr}
+\centering\footnotesize
+\begin{tabular}{@{}cccc@{}}
+\toprule
+$\tau$ & Precision & Recall & Re-run share\\\midrule
+0.20 & 0.866 & 0.648 & 23\%\\
+0.25 & 0.871 & 0.676 & 24\%\\
+0.30 & 0.871 & 0.676 & 24\%\\
+0.35 & 0.871 & 0.676 & 25\%\\
+0.40 & 0.870 & 0.670 & 26\%\\
+0.50 & 0.870 & 0.670 & 27\%\\\bottomrule
+\end{tabular}
+\vspace{2pt}\par\raggedright\scriptsize Metrics rounded to three decimals, re-run share to whole percent \cite{team}.
+\end{table}
+
+\subsection{Significance and Choice (RQ4)}
+Table~\ref{tab:decision} applies the decision rule. \textit{Adaptive vs.\ fixed 640:} the net gain is 15 boxes. With no box lost ($c=0$), the exact McNemar test gives $p=6.1\times10^{-5}$, and the result stays significant at $p<0.05$ unless 19 or more boxes found at 640 were lost after the 1280 replacement (loss tolerance 18). Because 75\% of the images keep the 640 result unchanged, losses can only occur in the 25\% that were re-run. The conservative unpaired test gives $p=0.10$. The gain costs 119\,ms per image, or about 1.6\,s of inference per additional head found over the 200 images. This is a genuine trade-off, resolved by the time budget (Table~\ref{tab:budget}).
+
+\textit{Adaptive vs.\ fixed 1280:} the adaptive policy is 225\,ms faster and its recall is not lower (net $+9$; loss tolerance 4; unpaired $p=0.32$). Even if its recall advantage is not established, it is preferred by time and dominates fixed 1280.
+
+\textit{Fixed 1280 vs.\ fixed 640:} the net gain of 6 boxes is significant only if no box was lost ($p=0.031$ at $c=0$; already $p=0.07$ at $c=1$), while the time cost is 344\,ms per image, about 11.5\,s per additional head. The accuracy gain is not established, so the choice falls to time and to fixed 640.
+
+\begin{table}[t]
+\caption{Significance-gated choice between policies. $\Delta$ = second minus first. Loss tolerance: largest number of boxes lost (found only by the first policy) for which the exact paired test still gives $p<0.05$.}\label{tab:decision}
+\centering\footnotesize\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccl@{}}
+\toprule
+Pair & $\Delta$TP & Loss tol. & $\Delta$ms/img & Choose by\\\midrule
+640 $\to$ Adaptive  & $+15$ & 18 & $+119$ & accuracy, within budget\\
+1280 $\to$ Adaptive & $+9$  & 4  & $-225$ & time (dominates)\\
+640 $\to$ 1280      & $+6$  & 0  & $+344$ & time (keep 640)\\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth,height=5.0cm,xlabel={Mean time (ms/img)},ylabel={Recall},xmin=0,xmax=550,ymin=0.45,ymax=0.80,grid=major,grid style={gray!25},tick label style={font=\scriptsize},label style={font=\scriptsize}]
+\addplot[only marks,mark=*,mark size=2.2pt,base] coordinates {(132,0.592) (476,0.626)};
+\addplot[base,mark=none,line width=0.6pt] coordinates {(132,0.519) (132,0.661)};
+\addplot[base,mark=none,line width=0.6pt] coordinates {(476,0.553) (476,0.693)};
+\addplot[diff,mark=none,line width=0.6pt] coordinates {(251,0.604) (251,0.740)};
+\addplot[only marks,mark=diamond*,mark size=3pt,diff] coordinates {(251,0.676)};
+\addplot[ana,thick,mark=none] coordinates {(132,0.592) (251,0.676)};
+\draw[densely dashed,gray] (axis cs:200,0.45) -- (axis cs:200,0.80);
+\draw[densely dashed,gray] (axis cs:300,0.45) -- (axis cs:300,0.80);
+\node[font=\tiny,anchor=south,rotate=90] at (axis cs:200,0.52) {200 ms budget};
+\node[font=\tiny,anchor=south,rotate=90] at (axis cs:300,0.52) {300 ms budget};
+\node[font=\tiny,anchor=north west] at (axis cs:136,0.592) {Fixed 640};
+\node[font=\tiny,anchor=north east] at (axis cs:472,0.626) {Fixed 1280};
+\node[font=\tiny,anchor=south west] at (axis cs:255,0.676) {Adaptive};
+\end{axis}
+\end{tikzpicture}
+\caption{Recall against mean time. Vertical bars: Wilson 95\% intervals of recall. The blue line is the Pareto front; fixed 1280 is dominated by the adaptive policy. Dashed lines: illustrative budgets of Table~\ref{tab:budget}.}
+\label{fig:pareto}
+\end{figure}
+
+\begin{table}[t]
+\caption{Illustrative time budgets}\label{tab:budget}
+\centering\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Budget (ms/img) & Eligible policies & Highest recall\\\midrule
+$\le 200$ & Fixed 640 & Fixed 640\\
+$\le 300$ & Fixed 640, adaptive & Adaptive\\
+$\le 500$ & all three & Adaptive\\\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+\textbf{The gate spends time where recall was lost.} The adaptive policy re-ran a quarter of the images and recovered 15 heads, all in the image group where 78\% of the images were re-run and where fixed 640 found only 27 of 96 heads. In the group the gate rarely fired, fixed 640 already found 79 of 83 heads. This is the behaviour adaptive inference aims for \cite{han2022,yang2020}: extra computation is concentrated on the hard part of the data.
+
+\textbf{Fixed 1280 is not the upper bound.} Fixed 1280 found fewer heads than the adaptive policy and lost 7 heads in the \textit{ultralytics} group relative to fixed 640. A larger input is not uniformly better for a model trained at 640 pixels, in line with the observation that detectors are sensitive to the scale distribution seen in training \cite{singh2018}. Keeping the 640 result for images where people are already large protects those images from this loss.
+
+\textbf{Significance decides the axis.} The only difference that is robust to swapped boxes is the gain of the adaptive policy over fixed 640; it has a loss tolerance of 18 boxes. The gain of fixed 1280 over fixed 640 is not established. A practitioner can therefore choose by accuracy between fixed 640 and the adaptive policy, and should choose by time everywhere else. Under a 200\,ms budget only fixed 640 qualifies; from about 251\,ms upward the adaptive policy is the better choice.
+
+\textbf{Time is the less certain axis here.} The fixed-policy times differ by a factor of 3.6, so their order is not in doubt, but the per-image times come from one run with no recorded variance and an unrecorded device. Mean time alone also hides the tail: a re-run image pays for two passes, so worst-case latency is set by $t_{640}+t_{1280}$, not by the mean \cite{reddi2020}.
+
+\section{Limitations and Threats to Validity}
+\textbf{Same data for tuning and testing.} The threshold $\tau$ and the evaluation use the same 200 validation images; the selected threshold may be optimistic.
+
+\textbf{Unknown discordant counts.} The paired test needs the number of boxes each policy found alone. We report a loss tolerance instead of an exact $p$-value; the exact counts can be extracted from the per-box matching log.
+
+\textbf{Timing.} Times come from a single run on an unrecorded device and are not comparable with times measured with another scope or device. Only mean time is reported.
+
+\textbf{Gate failure modes.} If the 640-pixel pass finds only the large people and misses the small ones, the gate does not fire. Filename groups do not measure distance or head size, so the effect of scale is not isolated.
+
+\section{Conclusion}
+A one-rule gate that re-runs about a quarter of the images at 1280 pixels raised recall from 0.592 to 0.676 on 200 validation images at 119\,ms extra per image, and it was both faster and more accurate than running every image at 1280 pixels. The recall gain over fixed 640 is significant unless 19 or more boxes were lost in the re-run images, while the gain of fixed 1280 is not established. We therefore recommend choosing by accuracy between fixed 640 and the adaptive policy according to the time budget, and by time in all other comparisons. Exact paired counts, repeated timing on the deployment device, and a threshold chosen on separate data are the next steps.
+
+\begin{thebibliography}{99}\footnotesize\setlength{\itemsep}{1pt}
+\bibitem{ultralyticsppe} Ultralytics, ``Construction-PPE dataset,'' \url{https://docs.ultralytics.com/datasets/detect/construction-ppe}.
+\bibitem{wang2021} Z. Wang, Y. Wu, L. Yang, A. Thirunavukarasu, C. Evison, and Y. Zhao, ``Fast personal protective equipment detection for real construction sites using deep learning approaches,'' \textit{Sensors}, vol.~21, no.~10, p.~3478, 2021, doi:10.3390/s21103478.
+\bibitem{akyon2022} F. C. Akyon, S. O. Altinuc, and A. Temizel, ``Slicing aided hyper inference and fine-tuning for small object detection,'' in \textit{Proc. IEEE Int. Conf. Image Processing (ICIP)}, 2022, doi:10.1109/ICIP46576.2022.9897990.
+\bibitem{team} Team 3-1, experiment materials: \texttt{ppe\_adaptive\_resolution.ipynb}, \texttt{ppe\_prototype.ipynb}, \texttt{args.yaml}, \texttt{results.csv}, 2026.
+\bibitem{sapkota2025} R. Sapkota, R. H. Cheppally, A. Sharda, and M. Karkee, ``YOLO26: Key architectural enhancements and performance benchmarking for real-time object detection,'' 2025, arXiv:2509.25164.
+\bibitem{jocher2023} G. Jocher, J. Qiu, and A. Chaurasia, ``Ultralytics YOLO,'' GitHub repository, 2023, \url{https://github.com/ultralytics/ultralytics}.
+\bibitem{redmon2016} J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, ``You only look once: Unified, real-time object detection,'' in \textit{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2016.
+\bibitem{lin2014} T.-Y. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Doll\'ar, and C. L. Zitnick, ``Microsoft COCO: Common objects in context,'' in \textit{Proc. European Conf. Computer Vision (ECCV)}, 2014.
+\bibitem{fang2018} Q. Fang, H. Li, X. Luo, L. Ding, H. Luo, T. M. Rose, and W. An, ``Detecting non-hardhat-use by a deep learning method from far-field surveillance videos,'' \textit{Automation in Construction}, vol.~85, pp.~1--9, 2018.
+\bibitem{wu2019} J. Wu, N. Cai, W. Chen, H. Wang, and G. Wang, ``Automatic detection of hardhats worn by construction personnel: A deep learning approach and benchmark dataset,'' \textit{Automation in Construction}, vol.~106, p.~102894, 2019.
+\bibitem{nath2020} N. D. Nath, A. H. Behzadan, and S. G. Paal, ``Deep learning for site safety: Real-time detection of personal protective equipment,'' \textit{Automation in Construction}, vol.~112, p.~103085, 2020.
+\bibitem{huang2017} J. Huang, V. Rathod, C. Sun, M. Zhu, A. Korattikara, A. Fathi, I. Fischer, Z. Wojna, Y. Song, S. Guadarrama, and K. Murphy, ``Speed/accuracy trade-offs for modern convolutional object detectors,'' in \textit{Proc. IEEE CVPR}, 2017.
+\bibitem{singh2018} B. Singh and L. S. Davis, ``An analysis of scale invariance in object detection---SNIP,'' in \textit{Proc. IEEE CVPR}, 2018.
+\bibitem{najibi2019} M. Najibi, B. Singh, and L. S. Davis, ``AutoFocus: Efficient multi-scale inference,'' in \textit{Proc. IEEE Int. Conf. Computer Vision (ICCV)}, 2019.
+\bibitem{gao2018} M. Gao, R. Yu, A. Li, V. I. Morariu, and L. S. Davis, ``Dynamic zoom-in network for fast object detection in large images,'' in \textit{Proc. IEEE CVPR}, 2018.
+\bibitem{yang2020} L. Yang, Y. Han, X. Chen, S. Song, J. Dai, and G. Huang, ``Resolution adaptive networks for efficient inference,'' in \textit{Proc. IEEE CVPR}, 2020.
+\bibitem{han2022} Y. Han, G. Huang, S. Song, L. Yang, H. Wang, and Y. Wang, ``Dynamic neural networks: A survey,'' \textit{IEEE Trans. Pattern Analysis and Machine Intelligence}, vol.~44, no.~11, pp.~7436--7456, 2022.
+\bibitem{viola2001} P. Viola and M. Jones, ``Rapid object detection using a boosted cascade of simple features,'' in \textit{Proc. IEEE CVPR}, 2001.
+\bibitem{cheng2023} G. Cheng, X. Yuan, X. Yao, K. Yan, Q. Zeng, X. Xie, and J. Han, ``Towards large-scale small object detection: Survey and benchmarks,'' \textit{IEEE Trans. Pattern Analysis and Machine Intelligence}, vol.~45, no.~11, pp.~13467--13488, 2023.
+\bibitem{lin2017fpn} T.-Y. Lin, P. Doll\'ar, R. Girshick, K. He, B. Hariharan, and S. Belongie, ``Feature pyramid networks for object detection,'' in \textit{Proc. IEEE CVPR}, 2017.
+\bibitem{tan2020} M. Tan, R. Pang, and Q. V. Le, ``EfficientDet: Scalable and efficient object detection,'' in \textit{Proc. IEEE CVPR}, 2020.
+\bibitem{everingham2010} M. Everingham, L. Van Gool, C. K. I. Williams, J. Winn, and A. Zisserman, ``The PASCAL visual object classes (VOC) challenge,'' \textit{Int. J. Computer Vision}, vol.~88, no.~2, pp.~303--338, 2010.
+\bibitem{mcnemar1947} Q. McNemar, ``Note on the sampling error of the difference between correlated proportions or percentages,'' \textit{Psychometrika}, vol.~12, no.~2, pp.~153--157, 1947.
+\bibitem{dietterich1998} T. G. Dietterich, ``Approximate statistical tests for comparing supervised classification learning algorithms,'' \textit{Neural Computation}, vol.~10, no.~7, pp.~1895--1923, 1998.
+\bibitem{wilson1927} E. B. Wilson, ``Probable inference, the law of succession, and statistical inference,'' \textit{J. American Statistical Association}, vol.~22, no.~158, pp.~209--212, 1927.
+\bibitem{reddi2020} V. J. Reddi \textit{et al.}, ``MLPerf inference benchmark,'' in \textit{Proc. ACM/IEEE Int. Symp. Computer Architecture (ISCA)}, 2020.
+\end{thebibliography}
+\end{document}

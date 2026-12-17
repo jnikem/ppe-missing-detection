@@ -1,0 +1,11 @@
+method,group,TP,FN,FP,recall,precision
+base640,ultralytics-,79,4,6,0.952,0.929
+base640,source-,27,69,10,0.281,0.730
+full1280,ultralytics-,72,11,6,0.867,0.923
+full1280,source-,40,56,11,0.417,0.784
+zoom,ultralytics-,80,3,20,0.964,0.800
+zoom,source-,37,59,30,0.385,0.552
+zoom_sel,ultralytics-,79,4,6,0.952,0.929
+zoom_sel,source-,34,62,21,0.354,0.618
+adaptive,ultralytics-,79,4,8,0.952,0.908
+adaptive,source-,42,54,10,0.438,0.808
